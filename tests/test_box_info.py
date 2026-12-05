@@ -3,6 +3,7 @@
 from typing import Any
 
 import pytest
+from pydantic import ValidationError
 
 from creality_wifi_box_client.box_info import BoxInfo
 
@@ -13,9 +14,9 @@ TEST_SECURITY_TYPE = 3
 TEST_CONNECT_STATUS = 1
 
 # Temperature Constants
-TEST_NOZZLE_TEMP = 200
-TEST_BED_TEMP = 60
-TEST_CHAMBER_TEMP = 40
+TEST_NOZZLE_TEMP = 200.5
+TEST_BED_TEMP = 60.0
+TEST_CHAMBER_TEMP = 40.0
 
 # Print Status Constants
 TEST_PRINT_PROGRESS = 50
@@ -30,6 +31,8 @@ TEST_PRINT_LEFT_TIME = 3600
 TEST_PRINT_JOB_TIME = 7200
 TEST_CONSUMABLES_LEN = 1000
 TEST_TOTAL_LAYER = 1000
+TEST_INT_CONSUMABLES_LEN = 42
+TEST_NON_BINARY_ERROR_CODE = 2
 
 # Device Info Constants
 TEST_UPGRADE_STATUS = 0
@@ -107,7 +110,7 @@ def box_info_data() -> dict[str, Any]:
 
 
 def test_model_validate_network(box_info_data: dict[str, Any]) -> None:
-    """Test validating network information."""
+    """Test validating network information and secret masking."""
     box_info = BoxInfo.model_validate(box_info_data)
     assert box_info.wanmode == "dhcp"
     assert box_info.wanphy_link == TEST_LINK_STATUS_UP
@@ -116,7 +119,8 @@ def test_model_validate_network(box_info_data: dict[str, Any]) -> None:
     assert box_info.ssid == "MyWiFi"
     assert box_info.channel == TEST_CHANNEL
     assert box_info.security == TEST_SECURITY_TYPE
-    assert box_info.wifipasswd == "password123"
+    assert box_info.wifipasswd.get_secret_value() == "password123"
+    assert "password123" not in repr(box_info)
     assert box_info.apclissid == "MyAP"
     assert box_info.apclimac == "12:34:56:78:90:AB"
     assert box_info.iot_type == "Creality Cloud"
@@ -125,7 +129,7 @@ def test_model_validate_network(box_info_data: dict[str, Any]) -> None:
 
 
 def test_model_validate_temperatures(box_info_data: dict[str, Any]) -> None:
-    """Test validating temperature information."""
+    """Test validating temperature information including float readings."""
     box_info = BoxInfo.model_validate(box_info_data)
     assert box_info.nozzle_temp == TEST_NOZZLE_TEMP
     assert box_info.bed_temp == TEST_BED_TEMP
@@ -165,7 +169,7 @@ def test_model_validate_print_status(box_info_data: dict[str, Any]) -> None:
 
 
 def test_model_validate_device_info(box_info_data: dict[str, Any]) -> None:
-    """Test validating device information."""
+    """Test validating device information and secret credentials."""
     box_info = BoxInfo.model_validate(box_info_data)
     assert box_info.opt == "main"
     assert box_info.fname == "Info"
@@ -178,18 +182,60 @@ def test_model_validate_device_info(box_info_data: dict[str, Any]) -> None:
     assert box_info.tf_card == TEST_TF_CARD_PRESENT
     assert box_info.reboot == 0
     assert box_info.video == 0
-    assert box_info.did_string == "abcdefg"
-    assert box_info.api_license == "xyz"
-    assert box_info.init_string == "123"
+    assert box_info.did_string.get_secret_value() == "abcdefg"
+    assert box_info.api_license.get_secret_value() == "xyz"
+    assert box_info.init_string.get_secret_value() == "123"
+    assert "abcdefg" not in repr(box_info)
+    assert "xyz" not in repr(box_info)
     assert box_info.owner_id == "owner123"
     assert box_info.repo_plr_status == 0
     assert box_info.model_version == "4.5.6"
     assert box_info.led_state == TEST_LED_STATE_ON
-    assert box_info.error is False
+    assert box_info.error == 0
+    assert box_info.has_error is False
 
 
-def test_consumables_len_empty_string(box_info_data: dict[str, Any]) -> None:
-    """Test that an empty string for ConsumablesLen is converted to 0."""
-    box_info_data["ConsumablesLen"] = ""
+def test_non_binary_error_code(box_info_data: dict[str, Any]) -> None:
+    """Test that non-binary integer error codes are preserved without failing validation."""
+    box_info_data["error"] = TEST_NON_BINARY_ERROR_CODE
+    box_info = BoxInfo.model_validate(box_info_data)
+    assert box_info.error == TEST_NON_BINARY_ERROR_CODE
+    assert box_info.has_error is True
+
+
+def test_partial_payload_and_populate_by_name() -> None:
+    """Test defaults for omitted firmware fields, extra field ignoring, and Pythonic names."""
+    box_info = BoxInfo.model_validate({"model": "Ender-3", "unknownFutureField": "ignored"})
+    assert box_info.model == "Ender-3"
+    assert box_info.nozzle_temp == 0.0
+    assert box_info.has_error is False
+
+    by_name = BoxInfo(nozzle_temp=TEST_NOZZLE_TEMP, print_progress=TEST_PRINT_PROGRESS)
+    assert by_name.nozzle_temp == TEST_NOZZLE_TEMP
+    assert by_name.print_progress == TEST_PRINT_PROGRESS
+
+
+@pytest.mark.parametrize("raw_value", ["", "   ", None])
+def test_consumables_len_empty_or_null(box_info_data: dict[str, Any], raw_value: str | None) -> None:
+    """Test that empty, whitespace, or null values normalize to 0."""
+    box_info_data["ConsumablesLen"] = raw_value
     box_info = BoxInfo.model_validate(box_info_data)
     assert box_info.consumables_len == 0
+
+
+def test_consumables_len_integer_passthrough(box_info_data: dict[str, Any]) -> None:
+    """Test integer value passes directly through the validator."""
+    box_info_data["ConsumablesLen"] = TEST_INT_CONSUMABLES_LEN
+    box_info = BoxInfo.model_validate(box_info_data)
+    assert box_info.consumables_len == TEST_INT_CONSUMABLES_LEN
+
+
+@pytest.mark.parametrize("invalid_value", [True, False, [1], {"a": 1}, "not-a-number"])
+def test_consumables_len_invalid_types_raise_validation_error(
+    box_info_data: dict[str, Any],
+    invalid_value: object,
+) -> None:
+    """Test invalid types raise Pydantic ValidationError (not uncaught TypeError)."""
+    box_info_data["ConsumablesLen"] = invalid_value
+    with pytest.raises(ValidationError):
+        BoxInfo.model_validate(box_info_data)
