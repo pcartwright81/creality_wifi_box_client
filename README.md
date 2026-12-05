@@ -65,13 +65,19 @@ async def main() -> None:
 #### Constructor
 
 ```python
-CrealityWifiBoxClient(box_ip: str, box_port: int, timeout: int = 30)
+CrealityWifiBoxClient(
+    box_ip: str,
+    box_port: int,
+    timeout: float = 30.0,
+    session: aiohttp.ClientSession | None = None,
+)
 ```
 
 **Parameters:**
-- `box_ip`: IP address of the WiFi Box
-- `box_port`: Port number (typically 8080)
-- `timeout`: Request timeout in seconds (default: 30)
+- `box_ip`: IPv4/IPv6 address or hostname of the WiFi Box
+- `box_port`: Port number (`1`–`65535`, typically `8080`)
+- `timeout`: Request timeout in seconds (default: `30.0`)
+- `session`: Optional external `aiohttp.ClientSession` to share (not closed by the client)
 
 #### Methods
 
@@ -79,49 +85,46 @@ CrealityWifiBoxClient(box_ip: str, box_port: int, timeout: int = 30)
 
 Retrieves comprehensive printer and box information.
 
-**Returns:** `BoxInfo` object with all device data
+**Returns:** `BoxInfo` object with device data (sensitive fields like `wifipasswd`, `did_string`, `api_license`, and `init_string` are wrapped in Pydantic `SecretStr`)
 
 **Raises:**
 - `ClientConnectionError`: Connection to box failed
+- `HttpResponseError`: Box returned a non-2xx HTTP status (subclass of `ClientConnectionError`, exposes `.status`)
 - `RequestTimeoutError`: Request timed out
-- `InvalidResponseError`: Malformed response
+- `InvalidResponseError`: Malformed or oversized response
 
-##### `async pause_print() -> bool`
+##### `async pause_print() -> None`
 
 Pauses the current print job.
 
-**Returns:** `True` if successful
-
 **Raises:**
 - `ClientConnectionError`: Connection failed
+- `HttpResponseError`: Non-2xx HTTP status
 - `RequestTimeoutError`: Request timed out
+- `InvalidResponseError`: Malformed response
 - `CommandError`: Command failed on the box
 
-##### `async resume_print() -> bool`
+##### `async resume_print() -> None`
 
 Resumes a paused print job.
 
-**Returns:** `True` if successful
-
-##### `async stop_print() -> bool`
+##### `async stop_print() -> None`
 
 Stops the current print job.
 
-**Returns:** `True` if successful
-
 ##### `async close() -> None`
 
-Closes the client session and cleans up resources. Called automatically when using context manager.
+Closes the client-owned session and cleans up resources. Called automatically when using context manager. Has no effect on an externally injected session.
 
 ### BoxInfo
 
-The `BoxInfo` class contains all printer and box information with the following key fields:
+The `BoxInfo` class contains printer and box information with the following key fields:
 
 **Network:**
-- `wanip`, `ssid`, `net_ip`
+- `wanip`, `ssid`, `net_ip`, `wifipasswd` (`SecretStr`)
 
 **Temperatures:**
-- `nozzle_temp`, `bed_temp`, `chamber_temp`
+- `nozzle_temp`, `bed_temp`, `chamber_temp` (`float`)
 
 **Print Status:**
 - `print_name`, `print_progress`, `state`, `pause`
@@ -131,6 +134,7 @@ The `BoxInfo` class contains all printer and box information with the following 
 **Device Info:**
 - `model`, `box_version`, `model_version`
 - `filament_type`, `consumables_len`
+- `error` (`int`), `has_error` (`bool` property)
 
 ## Error Handling
 
@@ -140,6 +144,7 @@ The library provides specific exceptions for different error scenarios:
 from creality_wifi_box_client import (
     CrealityWifiBoxClient,
     ClientConnectionError,
+    HttpResponseError,
     RequestTimeoutError,
     CommandError,
     InvalidResponseError,
@@ -150,6 +155,8 @@ async def safe_print_control() -> None:
     async with CrealityWifiBoxClient("192.168.1.100", 8080) as client:
         try:
             await client.pause_print()
+        except HttpResponseError as err:
+            print(f"HTTP error from printer: {err.status}")
         except ClientConnectionError:
             print("Could not connect to printer")
         except RequestTimeoutError:

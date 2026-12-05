@@ -6,6 +6,7 @@ from .exceptions import (
     ClientConnectionError,
     CommandError,
     CrealityWifiBoxError,
+    HttpResponseError,
     InvalidResponseError,
     RequestTimeoutError,
 )
@@ -16,6 +17,7 @@ __all__ = [
     "CommandError",
     "CrealityWifiBoxClient",
     "CrealityWifiBoxError",
+    "HttpResponseError",
     "InvalidResponseError",
     "RequestTimeoutError",
 ]

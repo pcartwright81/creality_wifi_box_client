@@ -4,9 +4,12 @@ from creality_wifi_box_client.exceptions import (
     ClientConnectionError,
     CommandError,
     CrealityWifiBoxError,
+    HttpResponseError,
     InvalidResponseError,
     RequestTimeoutError,
 )
+
+HTTP_INTERNAL_SERVER_ERROR = 500
 
 
 def test_base_exception() -> None:
@@ -20,6 +23,15 @@ def test_connection_error() -> None:
     """Test ClientConnectionError."""
     exc = ClientConnectionError("Connection failed")
     assert str(exc) == "Connection failed"
+    assert isinstance(exc, CrealityWifiBoxError)
+
+
+def test_http_response_error() -> None:
+    """Test HttpResponseError."""
+    exc = HttpResponseError(HTTP_INTERNAL_SERVER_ERROR, "HTTP 500 Internal Server Error")
+    assert exc.status == HTTP_INTERNAL_SERVER_ERROR
+    assert str(exc) == "HTTP 500 Internal Server Error"
+    assert isinstance(exc, ClientConnectionError)
     assert isinstance(exc, CrealityWifiBoxError)
 
 
