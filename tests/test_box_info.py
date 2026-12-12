@@ -230,12 +230,46 @@ def test_consumables_len_integer_passthrough(box_info_data: dict[str, Any]) -> N
     assert box_info.consumables_len == TEST_INT_CONSUMABLES_LEN
 
 
-@pytest.mark.parametrize("invalid_value", [True, False, [1], {"a": 1}, "not-a-number"])
+@pytest.mark.parametrize(
+    "invalid_value",
+    [True, False, [1], {"a": 1}, "not-a-number", "--1", "\u00b2", "1_000", "1" * 5000],
+)
 def test_consumables_len_invalid_types_raise_validation_error(
     box_info_data: dict[str, Any],
     invalid_value: object,
 ) -> None:
-    """Test invalid types raise Pydantic ValidationError (not uncaught TypeError)."""
+    """Test invalid types and malformed numeric strings raise Pydantic ValidationError."""
     box_info_data["ConsumablesLen"] = invalid_value
     with pytest.raises(ValidationError):
         BoxInfo.model_validate(box_info_data)
+
+
+@pytest.mark.parametrize(
+    ("field_name", "invalid_value"),
+    [
+        ("error", True),
+        ("error", False),
+        ("printProgress", True),
+        ("nozzleTemp", True),
+        ("nozzleTemp", float("nan")),
+        ("bedTemp", float("inf")),
+        ("chamberTemp", float("-inf")),
+    ],
+)
+def test_numeric_fields_reject_booleans_and_non_finite_floats(
+    box_info_data: dict[str, Any],
+    field_name: str,
+    invalid_value: object,
+) -> None:
+    """Test all numeric fields reject booleans and non-finite floats."""
+    box_info_data[field_name] = invalid_value
+    with pytest.raises(ValidationError):
+        BoxInfo.model_validate(box_info_data)
+
+
+def test_serialization_by_alias() -> None:
+    """Test model_dump(by_alias=True) preserves firmware wire field names."""
+    info = BoxInfo(nozzle_temp=TEST_NOZZLE_TEMP, print_progress=TEST_PRINT_PROGRESS)
+    dumped = info.model_dump(by_alias=True)
+    assert dumped["nozzleTemp"] == TEST_NOZZLE_TEMP
+    assert dumped["printProgress"] == TEST_PRINT_PROGRESS

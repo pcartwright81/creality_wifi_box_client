@@ -161,8 +161,8 @@ async def safe_print_control() -> None:
             print("Could not connect to printer")
         except RequestTimeoutError:
             print("Request timed out")
-        except CommandError:
-            print("Command failed on the printer")
+        except CommandError as err:
+            print(f"Command failed on the printer (error code: {err.error_code})")
         except InvalidResponseError:
             print("Received invalid response")
 ```
@@ -190,9 +190,10 @@ pip install -e .[dev,test]
 # Run tests with coverage
 pytest
 
-# Run linting
+# Run linting and type checks
 ruff check .
 ruff format . --check
+mypy creality_wifi_box_client tests
 ```
 
 ## License
