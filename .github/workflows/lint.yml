@@ -27,9 +27,11 @@ jobs:
           python-version: ${{ env.DEFAULT_PYTHON }}
       - name: Install requirements
         run: |
-          pip install pip
+          python -m pip install --upgrade pip
           pip install .[dev,test]
       - name: "Lint"
         run: python3 -m ruff check .
       - name: "Format"
         run: python3 -m ruff format . --check
+      - name: "Type check"
+        run: python3 -m mypy creality_wifi_box_client tests
