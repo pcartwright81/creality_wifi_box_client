@@ -39,7 +39,7 @@ jobs:
           pytest -p no:sugar
       - name: Upload coverage to Codecov
         if: matrix.python-version == env.DEFAULT_PYTHON
-        uses: codecov/codecov-action@v7.1.1
+        uses: codecov/codecov-action@v7.2.0
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           env_vars: OS,PYTHON
